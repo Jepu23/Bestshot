@@ -52,12 +52,13 @@ video.front{animation:none}
 #box{position:absolute;border:2px solid #fff;border-radius:.75rem;pointer-events:none;transition:left .4s,top .4s,border-color .2s}
 #box span{position:absolute;left:0;right:0;bottom:.4rem;font-size:.8rem;text-shadow:0 1px 3px #000}
 #box.ok{border-color:#ffd60a;color:#ffd60a}
+#spot{position:absolute;width:3rem;height:3rem;margin:-1.5rem 0 0 -1.5rem;border:3px dashed #ffd60a;border-radius:50%;pointer-events:none}
 </style>
 </head>
 <body>
 <main>
 <h1>Paras otos</h1>
-<div class="view"><video id="video" playsinline muted hidden></video><div id="box" hidden><span></span></div><p>Avaa kamera painamalla valkoista painiketta.</p></div>
+<div class="view"><video id="video" playsinline muted hidden></video><div id="spot" hidden></div><div id="box" hidden><span></span></div><p>Avaa kamera painamalla valkoista painiketta.</p></div>
 <p id="status" role="status"></p>
 <div class="dock">
 <input id="lib" type="file" accept="image/*" multiple><label for="lib" class="side">Galleria</label>
@@ -164,12 +165,32 @@ torch.onclick=async()=>{
 };
 flip.onclick=()=>{facing=facing==='user'?'environment':'user';stop();openB.onclick()};
 </script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js" async></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js" async></script>
 <script>
 (()=>{
-const v=document.getElementById('video'),box=document.getElementById('box'),hint=box.firstElementChild;
+const spot=document.getElementById('spot'),v=document.getElementById('video'),box=document.getElementById('box'),hint=box.firstElementChild;
 const c=document.createElement('canvas'),x=c.getContext('2d',{willReadFrequently:true});
+let sx=null,sy=null,found=null;
+const names={person:'Ihminen',cat:'Kissa',dog:'Koira',bird:'Lintu',horse:'Hevonen',car:'Auto',cake:'Kakku',bicycle:'Pyörä',boat:'Vene','potted plant':'Kasvi'};
+addEventListener('load',async()=>{
+  try{
+    const model=await cocoSsd.load();
+    const run=async()=>{
+      try{
+        if(!v.hidden&&v.videoWidth){
+          const all=await model.detect(v,10,.5);
+          const rank=p=>p.score*Math.sqrt(p.bbox[2]*p.bbox[3])*(['person','cat','dog'].includes(p.class)?2:1);
+          found=all.sort((a,b)=>rank(b)-rank(a))[0]||null;
+        }else found=null;
+      }catch(e){found=null}
+      setTimeout(run,600);
+    };
+    run();
+  }catch(e){console.warn('Tunnistusta ei voitu ladata',e)}
+});
 setInterval(()=>{
-  if(v.hidden||!v.videoWidth){box.hidden=true;return}
+  if(v.hidden||!v.videoWidth){box.hidden=spot.hidden=true;sx=sy=null;return}
   const W=v.clientWidth,H=v.clientHeight,w=72,h=Math.round(w*H/W);
   if(!W||!H)return;
   c.width=w;c.height=h;
@@ -190,12 +211,31 @@ setInterval(()=>{
     sum*=1-off*.3;
     if(sum>best){best=sum;bx=px;by=y}
   }
-  let left=bx/w;const top=by/h,fw=bw/w,fh=bh/h;
+  let fw=bw/w,fh=bh/h,label='';
+  if(found){
+    const [ox,oy,ow,oh]=found.bbox,cx=(v.videoWidth-sw)/2,cy=(v.videoHeight-sh)/2;
+    const l=Math.max(0,(ox-cx)/sw),t=Math.max(0,(oy-cy)/sh),r=Math.min(1,(ox+ow-cx)/sw),b=Math.min(1,(oy+oh-cy)/sh);
+    if(r>l&&b>t){bx=l*w;by=t*h;fw=r-l;fh=b-t;label=(names[found.class]||'Kohde')+': '}
+  }
+  sx=sx===null?bx/w:sx*.6+bx/w*.4;sy=sy===null?by/h:sy*.6+by/h*.4;
+  let left=sx;const top=sy;
   if(v.classList.contains('front'))left=1-left-fw;
-  const ok=Math.hypot(left+fw/2-.5,top+fh/2-.5)<.08;
+  let tx=.5,ty=.5;
+  if(label){
+    const mid=left+fw/2;
+    tx=fw>.5?.5:mid<.5?1/3:2/3;
+    ty=fh>.6?.5:.4;
+  }
+  spot.hidden=!label;
+  Object.assign(spot.style,{left:v.offsetLeft+tx*W+'px',top:v.offsetTop+ty*H+'px'});
+  const ok0=Math.hypot(left+fw/2-tx,top+fh/2-ty)<.09;
+  const zoom=!label?'':fw*fh<.06?'Mene lähemmäs tai zoomaa':fw*fh>.75?'Siirry kauemmas':'';
+  const ok=ok0&&!zoom;
   Object.assign(box.style,{left:v.offsetLeft+left*W+'px',top:v.offsetTop+top*H+'px',width:fw*W+'px',height:fh*H+'px'});
   box.classList.toggle('ok',ok);
-  hint.textContent=ok?'Hyvä, ota kuva':'Keskitä kehys';
+  const dx=left+fw/2-tx,dy=top+fh/2-ty;
+  const tip=Math.abs(dx)>Math.abs(dy)?(dx<0?'← Käännä vasemmalle':'Käännä oikealle →'):(dy<0?'↑ Käännä ylös':'↓ Käännä alas');
+  hint.textContent=label+(ok?'Hyvä, ota kuva':ok0?zoom:v.classList.contains('front')?'Siirrä kohde ympyrään':tip);
   box.hidden=false;
 },500);
 })();
