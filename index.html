@@ -48,12 +48,16 @@ video{animation:in .35s ease}figure{animation:in .4s ease both}
 .front{transform:scaleX(-1)}
 video.front{animation:none}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.view{position:relative}
+#box{position:absolute;border:2px solid #fff;border-radius:.75rem;pointer-events:none;transition:left .4s,top .4s,border-color .2s}
+#box span{position:absolute;left:0;right:0;bottom:.4rem;font-size:.8rem;text-shadow:0 1px 3px #000}
+#box.ok{border-color:#ffd60a;color:#ffd60a}
 </style>
 </head>
 <body>
 <main>
 <h1>Paras otos</h1>
-<div class="view"><video id="video" playsinline muted hidden></video><p>Avaa kamera painamalla valkoista painiketta.</p></div>
+<div class="view"><video id="video" playsinline muted hidden></video><div id="box" hidden><span></span></div><p>Avaa kamera painamalla valkoista painiketta.</p></div>
 <p id="status" role="status"></p>
 <div class="dock">
 <input id="lib" type="file" accept="image/*" multiple><label for="lib" class="side">Galleria</label>
@@ -159,6 +163,42 @@ torch.onclick=async()=>{
   catch(e){status.textContent='Salamaa ei saatu päälle tällä kameralla.'}
 };
 flip.onclick=()=>{facing=facing==='user'?'environment':'user';stop();openB.onclick()};
+</script>
+<script>
+(()=>{
+const v=document.getElementById('video'),box=document.getElementById('box'),hint=box.firstElementChild;
+const c=document.createElement('canvas'),x=c.getContext('2d',{willReadFrequently:true});
+setInterval(()=>{
+  if(v.hidden||!v.videoWidth){box.hidden=true;return}
+  const W=v.clientWidth,H=v.clientHeight,w=72,h=Math.round(w*H/W);
+  if(!W||!H)return;
+  c.width=w;c.height=h;
+  const k=Math.max(W/v.videoWidth,H/v.videoHeight),sw=W/k,sh=H/k;
+  x.drawImage(v,(v.videoWidth-sw)/2,(v.videoHeight-sh)/2,sw,sh,0,0,w,h);
+  const d=x.getImageData(0,0,w,h).data,g=i=>d[i*4]*.3+d[i*4+1]*.6+d[i*4+2]*.1;
+  const e=new Float32Array(w*h);
+  for(let y=1;y<h-1;y++)for(let px=1;px<w-1;px++){
+    const i=y*w+px,col=Math.max(d[i*4],d[i*4+1],d[i*4+2])-Math.min(d[i*4],d[i*4+1],d[i*4+2]);
+    e[i]=Math.abs(g(i+1)-g(i-1))+Math.abs(g(i+w)-g(i-w))+col*.2;
+  }
+  const bw=Math.round(w*.55),bh=Math.round(h*.55);
+  let best=-1,bx=0,by=0;
+  for(let y=0;y<=h-bh;y+=4)for(let px=0;px<=w-bw;px+=4){
+    let sum=0;
+    for(let j=y;j<y+bh;j+=2)for(let i=px;i<px+bw;i+=2)sum+=e[j*w+i];
+    const off=Math.hypot((px+bw/2)/w-.5,(y+bh/2)/h-.5);
+    sum*=1-off*.3;
+    if(sum>best){best=sum;bx=px;by=y}
+  }
+  let left=bx/w;const top=by/h,fw=bw/w,fh=bh/h;
+  if(v.classList.contains('front'))left=1-left-fw;
+  const ok=Math.hypot(left+fw/2-.5,top+fh/2-.5)<.08;
+  Object.assign(box.style,{left:v.offsetLeft+left*W+'px',top:v.offsetTop+top*H+'px',width:fw*W+'px',height:fh*H+'px'});
+  box.classList.toggle('ok',ok);
+  hint.textContent=ok?'Hyvä, ota kuva':'Keskitä kehys';
+  box.hidden=false;
+},500);
+})();
 </script>
 </body>
 </html>
